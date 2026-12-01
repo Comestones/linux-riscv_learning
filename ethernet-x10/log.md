@@ -2,6 +2,47 @@
 
 每次学习在本页按日期追加一节，最近一次放在最上面。[工程框架](README.md#工程框架) · [仿真环境与固定依赖](udp-verification.md#在-ubuntu-运行原始-pytest)
 
+## 2026-12-01 · 第三阶段通过，FIFO 在哪个上升沿交付末拍？
+
+上一阶段在 XGMII 端口核对了整个 UDP 回包。这次沿 `fpga_core` 找到暂存 UDP 载荷的 `udp_payload_fifo`，再用同一个 `axis_fifo` 模块做单元仿真。它与 X10 载荷通路都采用 64 位数据、8 位字节掩码和普通 FIFO 模式（`FRAME_FIFO=0`）。单元测试直接控制 FIFO 输出端的接收节奏，可以看清最后几个字节在哪个上升沿交付。[X10 载荷 FIFO 实例](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/example/ExaNIC_X10/fpga/rtl/fpga_core.v#L557-L590)
+
+### 波形是怎样跑出来的？
+
+从主仓库根目录开始，沿用前两个阶段的 Ubuntu 仿真环境。cocotb 在输入端先依次发送长度为 1 到 32 字节的载荷，图中取第 13 笔。`run_test_002` 在接收端循环执行“三个周期暂停，一个周期放行”。Icarus 运行 RTL，`WAVES=1` 将波形写到当前测试目录的 `axis_fifo.fst`。[环境准备](udp-verification.md#在-ubuntu-运行原始-pytest) · [测试平台的时钟与收发端](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/lib/axis/tb/axis_fifo/test_axis_fifo.py#L42-L62) · [暂停序列与载荷长度](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/lib/axis/tb/axis_fifo/test_axis_fifo.py#L403-L424)
+
+```bash
+cd ethernet-x10
+source sim/.venv/bin/activate
+cd verilog-ethernet/lib/axis/tb/axis_fifo
+make -B sim SIM=icarus WAVES=1 TESTCASE=run_test_002 \
+    PARAM_DATA_WIDTH=64 PARAM_FRAME_FIFO=0 SIM_BUILD=sim_build/stage3
+gtkwave axis_fifo.fst
+```
+
+在 GTKWave 左侧选中 `axis_fifo`，加入 `clk`、`m_axis_tvalid`、`m_axis_tready`、`m_axis_tlast`、`m_axis_tkeep`、`m_axis_tdata`，放大到 720–800 ns。用例汇总为 `TESTS=1 PASS=1 FAIL=0 SKIP=0`。接收端在 780 ns 打印了这笔 13 字节的 `RX frame`。
+
+### 13 字节载荷的末拍
+
+![13 字节载荷的 FIFO 输出波形。橙色标出三个等待沿，绿色标出 780 ns 的接收沿。](figures/fifo-tail-13bytes.png)
+
+按每个上升沿**到来前**的电平读数。下表中 `tdata` 和 `tkeep` 均为十六进制。
+
+| 上升沿 | `tvalid` | `tready` | `tlast` | `tkeep` | `tdata` | 本次交付 |
+| --- | --- | --- | --- | --- | --- | --- |
+| 740 ns | 1 | 1 | 0 | `FF` | `0706050403020100` | 前 8 字节，`00` 到 `07`。 |
+| 750、760、770 ns | 1 | 0 | 1 | `1F` | `0000000C0B0A0908` | 三个沿都在等，交付 0 字节。 |
+| **780 ns** | **1** | **1** | **1** | `1F` | `0000000C0B0A0908` | **末尾 5 字节，`08` 到 `0C`。** |
+
+**这里的“停顿”指什么？为什么末拍只算一次？** 740 ns 上升沿过后，FIFO 摆出末拍，接收端将 `tready` 拉低。时钟继续运行，FIFO 在三个等待沿保持 `tvalid`、`tlast`、`tdata` 和 `tkeep`。到 770 ns 的上升沿过后，接收端才重新拉高 `tready`。这笔载荷只有 780 ns 的上升沿同时采到 `tvalid && tready && tlast`，所以包尾只交付一次。实际电路里，下游缓冲区暂时装不下新数据时也可以这样施加背压。[Arm AXI-Stream 规范 §2.2](https://documentation-service.arm.com/static/64819f1516f0f201aa6b963c#page=18)
+
+### 阅读时提出的问题
+
+**既然 `s_axis_*` 接收数据、`m_axis_*` 输出数据，为什么 `m_axis_tready` 是 FIFO 的输入？** 接口名称描述载荷流向。每一侧都由发送方给出 `tvalid`、接收方给出 `tready`。因此在输入侧，上游给 FIFO 数据和 `s_axis_tvalid`，FIFO 向上游返回 `s_axis_tready`。在输出侧，FIFO 给下游数据和 `m_axis_tvalid`，下游向 FIFO 返回 `m_axis_tready`。`axis_fifo.v` 第 115 行将它声明为 `input wire m_axis_tready`。在 X10 中，`fpga_core.v` 第 279 行把 UDP 发送侧的 ready 传回，第 586 行接到 FIFO 的这个输入。[FIFO 两侧的端口方向](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/lib/axis/rtl/axis_fifo.v#L97-L119) · [发送侧 ready 的来源](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/example/ExaNIC_X10/fpga/rtl/fpga_core.v#L276-L281)
+
+**信号含义从哪里查？为什么 64 位一拍最多传 8 字节？** Arm 规范表 2-1 定义信号，第 2.2 节定义握手，第 2.5 节规定 `TKEEP[i]` 对应 `TDATA[8*i+7:8*i]`。每次握手交付一个数据字，64 位有 8 个字节位置。`tkeep=0xFF` 表示 8 个位置都有效，`0x1F` 表示低 5 个位置有效。即使某个数据字节恰好为零，只要对应的标记为 1，接收端仍要收下它。[Arm 信号表](https://documentation-service.arm.com/static/64819f1516f0f201aa6b963c#page=16) · [TKEEP 与数据字节的对应关系](https://documentation-service.arm.com/static/64819f1516f0f201aa6b963c#page=24)
+
+**`KEEP_WIDTH = ((DATA_WIDTH+7)/8)` 是协议要求还是代码定义？设为 4 时，13 字节要握手几次？** 协议规定，使用 `TKEEP` 时，每个数据字节对应一位标记。模块作者据此写出默认参数，用整数运算将数据位数除以 8 并向上取整。X10 配置 `DATA_WIDTH=64`、`KEEP_WIDTH=8`，13 字节按顺序装满前一拍，分为 8 + 5 字节。换成 32 位数据和 4 位掩码，分为 4 + 4 + 4 + 1 字节，共四次握手。如果保留 64 位数据，只把掩码改成 4 位，8 个字节位置就无法各自取得一位标记。[FIFO 参数定义](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/lib/axis/rtl/axis_fifo.v#L39-L47)
+
 ## 2026-11-26 · 第二个 UDP 请求直接回显
 
 在 `fpga_core` 端口 1 的 XGMII 仿真中，两包共用一次复位。FPGA 在第一轮从 ARP 应答学到主机 `.100` 的 MAC。第二轮只有主机的 UDP 请求和 FPGA 的 UDP 回包，省去了 FPGA 的 ARP 广播请求和主机的 ARP 应答。
