@@ -45,6 +45,27 @@ echo $?
 ## 基线之后的两个小实验
 
 1. **目的端口过滤。** 把输入目的端口改为 `1235`，在事先规定的观察窗口内检查没有匹配的 UDP 回包，随后再发一个合法请求检查仍能响应。保留种子或输入报文、窗口长度和波形。
-2. **MAC 帧计数。** 若给端口 1 增加诊断计数，在 MAC 用户侧用 `tvalid && tready && tlast` 计一帧。相对测试前快照，原激励预期 RX 增 2（UDP 请求、ARP 应答），TX 增 2（ARP 请求、UDP 回包）。这是扩展检查的预期值，实测后再填结果。ADV 的串口查询可复用[终端工程](../uart-fifo-terminal/README.md)。
+2. **MAC 帧计数（12 月 2 日已通过）。** 在端口 1 的 MAC 用户侧用 `tvalid && tready && tlast` 计一帧。首轮 RX 加 2（UDP 请求、ARP 应答），TX 加 2（ARP 请求、UDP 回包）。第二轮 ARP 缓存命中，RX、TX 各加 1。ADV 的串口查询可复用[终端工程](../uart-fifo-terminal/README.md)。[两轮计数与波形](log.md#端口-1-的六个帧尾)
 
 每次记录 Git 提交、平台和工具版本，再记输入、DUT 边界、断言、退出码及日志位置。失败时从第一处偏离的事务回查 RTL 或测试预期。
+
+## 复现 MAC 帧计数
+
+按上文准备好 Ubuntu 仿真环境，留在 `ethernet-x10/` 目录。在新检出的工程中执行以下命令一次，给固定版本的上游源码加上端口 1 的计数器、两包激励和计数断言。[阶段 4.1 实验补丁](patches/phase-4.1-mac-frame-count.patch)
+
+```bash
+lab=sim/phase-4.1
+git -C verilog-ethernet worktree add --detach "$PWD/$lab" 77320a9471d19c7dd383914bc049e02d9f4f1ffb
+git -C "$lab" apply "$PWD/patches/phase-4.1-mac-frame-count.patch"
+```
+
+在同一终端运行自检。复跑 12 月 2 日已经改好的练习副本时，在 `ethernet-x10/` 中设置 `lab=sim/udp-pair`，直接从下面这段开始。
+
+```bash
+tb="$lab/example/ExaNIC_X10/fpga/tb/fpga_core"
+set -o pipefail
+WAVES=1 SIM=icarus sim/.venv/bin/python -m pytest -v -s --log-cli-level=INFO \
+    "$tb/test_fpga_core.py::test_fpga_core" 2>&1 | tee sim/x10-stage4.log
+grep -E 'frame delta|TESTS=|[0-9]+ passed' sim/x10-stage4.log
+gtkwave "$tb/sim_build/test_fpga_core/fpga_core.fst"
+```

@@ -1,0 +1,85 @@
+diff --git a/example/ExaNIC_X10/fpga/rtl/fpga_core.v b/example/ExaNIC_X10/fpga/rtl/fpga_core.v
+index f66c392..aed3c23 100644
+--- a/example/ExaNIC_X10/fpga/rtl/fpga_core.v
++++ b/example/ExaNIC_X10/fpga/rtl/fpga_core.v
+@@ -84,4 +84,20 @@ wire tx_axis_tlast;
+ wire tx_axis_tuser;
+
++reg [31:0] rx_frame_count;
++reg [31:0] tx_frame_count;
++
++always @(posedge clk) begin
++    if (rst) begin
++        rx_frame_count <= 32'd0;
++        tx_frame_count <= 32'd0;
++    end else begin
++        if (rx_axis_tvalid && rx_axis_tready && rx_axis_tlast)
++            rx_frame_count <= rx_frame_count + 32'd1;
++
++        if (tx_axis_tvalid && tx_axis_tready && tx_axis_tlast)
++            tx_frame_count <= tx_frame_count + 32'd1;
++    end
++end
++
+ // Ethernet frame between Ethernet modules and UDP stack
+ wire rx_eth_hdr_ready;
+diff --git a/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py b/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py
+index ea6269f..cb7c711 100644
+--- a/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py
++++ b/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py
+@@ -34,5 +34,6 @@ import cocotb
+ from cocotb.log import SimLog
+ from cocotb.clock import Clock
+-from cocotb.triggers import RisingEdge
++#from cocotb.triggers import RisingEdge, with_timeout
++from cocotb.triggers import FallingEdge, RisingEdge, with_timeout
+
+ from cocotbext.eth import XgmiiFrame, XgmiiSource, XgmiiSink
+@@ -83,4 +84,9 @@ class TB:
+             getattr(self.dut, f"sfp_{y}_tx_rst").value = 0
+
++# phase 4
++async def read_counts(dut):
++    await FallingEdge(dut.clk)
++    return int(dut.rx_frame_count.value), int(dut.tx_frame_count.value)
++#done
+
+ @cocotb.test()
+@@ -91,4 +97,7 @@ async def run_test(dut):
+     await tb.init()
+
++    rx0, tx0 = await read_counts(dut)
++    assert (rx0, tx0) == (0, 0)
++
+     tb.log.info("test UDP RX packet")
+
+@@ -151,4 +160,29 @@ async def run_test(dut):
+     assert rx_pkt[UDP].payload == test_pkt[UDP].payload
+
++    rx1, tx1 = await read_counts(dut)
++    delta1 = (rx1 - rx0, tx1 - tx0)
++    tb.log.info("UDP1 frame delta RX=%d TX=%d", *delta1)
++    assert delta1 == (2, 2), delta1
++
++    second_payload = payload[::-1]
++    second_pkt = Ether(src=test_pkt.src, dst=test_pkt.dst) / ip / udp / second_payload
++    tb.log.info("UDP2 request")
++    await tb.sfp_source[0].send(XgmiiFrame.from_payload(second_pkt.build()))
++
++    frame = await with_timeout(tb.sfp_sink[0].recv(), 20, "us")
++    reply = Ether(bytes(frame.get_payload()))
++    tb.log.info("UDP2 first reply: %s", reply.summary())
++    assert IP in reply and UDP in reply, reply.summary()
++    assert (reply.src, reply.dst) == (second_pkt.dst, second_pkt.src)
++    assert (reply[IP].src, reply[IP].dst) == (ip.dst, ip.src)
++    assert (reply[UDP].sport, reply[UDP].dport) == (udp.dport, udp.sport)
++    assert bytes(reply[UDP].payload) == second_payload
++    tb.log.info("UDP2 echo verified")
++
++    rx2, tx2 = await read_counts(dut)
++    delta2 = (rx2 - rx1, tx2 - tx1)
++    tb.log.info("UDP2 frame delta RX=%d TX=%d", *delta2)
++    assert delta2 == (1, 1), delta2
++
+     await RisingEdge(dut.clk)
+     await RisingEdge(dut.clk)

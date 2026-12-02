@@ -2,6 +2,33 @@
 
 每次学习在本页按日期追加一节，最近一次放在最上面。[工程框架](README.md#工程框架) · [仿真环境与固定依赖](udp-verification.md#在-ubuntu-运行原始-pytest)
 
+## 2026-12-02 · 阶段 4.1，端口 1 的 MAC 帧计数
+
+今天在 Ubuntu 的 `sim/udp-pair` 工作副本中，给 `fpga_core` 的 MAC 用户侧加了两个 32 位寄存器。`rx_frame_count` 统计 MAC 交给协议栈的帧，`tx_frame_count` 统计协议栈交给 MAC 的帧。在业务时钟 `clk` 的上升沿，`rst` 有效时两者清零。其余周期，两条通路各自检查 `tvalid && tready && tlast`，接受末拍就加一。两个独立的 `if` 允许收、发在同一拍分别计数。[RTL 和 cocotb 改动](patches/phase-4.1-mac-frame-count.patch)
+
+### 端口 1 的六个帧尾
+
+在 GTKWave 的 `fpga_core` 层查看 `clk`、收发两组 `tvalid`、`tready`、`tlast` 和两个计数器。下表按 FPGA 的方向记录。每行对应一个上升沿，该方向的三个握手信号在沿前都为 `1`，最后两列是沿后的累计帧数。
+
+| 轮次 | `clk` 上升沿 | FPGA 接受的帧尾 | RX 累计 | TX 累计 |
+| --- | --- | --- | ---: | ---: |
+| 第一轮 | 691.2 ns | RX，主机发来的 UDP 请求 | 1 | 0 |
+| 第一轮 | 3494.4 ns | TX，FPGA 广播的 ARP 请求 | 1 | 1 |
+| 第一轮 | 3769.6 ns | RX，主机返回的 ARP 应答 | 2 | 1 |
+| 第一轮 | 4089.6 ns | TX，FPGA 发出的 UDP 回包 | 2 | 2 |
+| 第二轮 | 4947.2 ns | RX，同一主机的第二个 UDP 请求 | 3 | 2 |
+| 第二轮 | 5344.0 ns | TX，ARP 缓存命中后的 UDP 回包 | 3 | 3 |
+
+**为什么最后一次加一在 5344.0 ns，日志却在 5635.2 ns 才打印？** 前者是 MAC 用户侧接受发送末拍的时刻。测试台在 5632.0 ns 从 XGMII 收齐第二个回包、核对倒序的 256 字节载荷，随后 `read_counts()` 在 `clk` 的下降沿读取已更新的寄存器。测试先检查复位值 `(0, 0)`，再对相邻两次读数做减法。`sim/x10-stage4.log` 在 4380.8 ns 打印 `UDP1 frame delta RX=2 TX=2`，在 5635.2 ns 打印 `UDP2 frame delta RX=1 TX=1`。
+
+本次使用 Python 3.10.22、Icarus Verilog 12.0 和 cocotb 1.7.2。用例在 5644.8 ns 结束，cocotb 汇总为 `TESTS=1 PASS=1 FAIL=0 SKIP=0`，pytest 为 `1 passed in 4.21s`。在固定提交的新工作副本上应用补丁后复跑，两轮增量一致，pytest 退出码为 `0`。[生成日志与波形的命令](udp-verification.md#复现-mac-帧计数)
+
+### 日志里的发送方向和警告
+
+**第一条 `TX frame` 对应哪个计数器？** 128.0 ns 的日志由测试台的 `sfp_1_rxd` 发送模型打印。主机从 `192.168.1.100:5678` 发往 FPGA 的 `192.168.1.128:1234`，因此它对应表中第一笔 RX。要改发送数据，可在 `test_fpga_core.py` 的 `run_test()` 中找到 `payload`。本次第一包从 `00` 递增到 `ff`，第二包用 `payload[::-1]` 倒序。`XgmiiFrame.from_payload()` 为组好的以太网帧添加前导码、帧起始定界符和帧校验序列。
+
+**为什么有 `ERROR` 前缀，计数断言仍然通过？** `cocotb-test` 将子进程的标准错误流按 `ERROR` 级别逐行记录。与原始基线对照，两次都有 18 条 Icarus 端口位宽警告和一条 `pytest-split` 旧钩子提示。例如 `udp_payload_fifo` 的 `.s_axis_tid(0)` 把 32 位的零接到 8 位端口，截去高 24 位后仍为零，该实例也设置了 `ID_ENABLE=0`。这次验收依据是两轮回包和计数断言、上表的六个握手沿，以及最终的测试汇总。
+
 ## 2026-12-01 · 第三阶段通过，FIFO 在哪个上升沿交付末拍？
 
 上一阶段在 XGMII 端口核对了整个 UDP 回包。这次沿 `fpga_core` 找到暂存 UDP 载荷的 `udp_payload_fifo`，再用同一个 `axis_fifo` 模块做单元仿真。它与 X10 载荷通路都采用 64 位数据、8 位字节掩码和普通 FIFO 模式（`FRAME_FIFO=0`）。单元测试直接控制 FIFO 输出端的接收节奏，可以看清最后几个字节在哪个上升沿交付。[X10 载荷 FIFO 实例](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/example/ExaNIC_X10/fpga/rtl/fpga_core.v#L557-L590)

@@ -49,16 +49,16 @@ flowchart TB
 
 ## 学习路线
 
-截至 2026-12-01，Ubuntu 仿真已验证两轮 UDP 回显，以及 64 位载荷 FIFO 在背压下交付末拍的时刻。**下一步进入第 4 阶段**，把波形里确认过的帧尾握手条件用到端口 1 的 MAC 收、发帧计数器上。[第三阶段波形与学习问答](log.md#13-字节载荷的末拍)
+截至 2026-12-02，**阶段 4.1 的 MAC 帧计数自检已通过**。在两轮 UDP 回显中，端口 1 的收、发计数首轮各加 2，ARP 缓存命中后各加 1。已在 GTKWave 中对照六个帧尾的握手沿和累计值。[端口 1 的六个帧尾](log.md#端口-1-的六个帧尾)
 
 | 阶段 | 要学会什么 | 怎样验收 | 进度 |
 | --- | --- | --- | --- |
 | 1 · 工程框架 | 从实板顶层 `fpga` 找到 PHY、MAC、协议栈和回显逻辑，指出仿真主机从哪里接入。 | 沿端口 1 画出一帧的往返路径，并在图上标出 `fpga_core` 的 XGMII 边界。[工程框架与源码入口](#工程框架) | 已走读，Vivado 已展开 RTL |
 | 2 · 逐帧解释 UDP 回显 | 从主机和 FPGA 两侧解释每帧由谁发送、为什么需要它，以及 FPGA 如何得到回包目的 MAC。 | 对照同一次仿真的两轮流量，解释首轮的 UDP 请求 → ARP 请求 → ARP 应答 → UDP 回包，以及缓存命中后为何只剩 UDP 请求和回包。用第二包独有的 256 字节载荷核对回显。[实测记录](log.md) | 原始回显、ARP 缓存及连续两包实验均已通过 |
 | 3 · 逐拍读 AXI4-Stream 与 FIFO | 跟踪 `udp_payload_fifo` 输出，区分末拍出现、下游施加背压和末拍被接收这三个时刻。 | 在波形上圈出末拍停顿的周期，标出 `tvalid && tready && tlast` 同时为 1 的上升沿，解释这一拍为何只传一次。[13 字节载荷的末拍](log.md#13-字节载荷的末拍) | 波形验收通过，末拍等待三个上升沿，在 780 ns 交付一次 |
-| **4 · 修改 RTL 并写自检用例** | 给端口 1 的 MAC 用户侧增加收、发帧计数器，各自在接受帧尾时加一。 | 在 cocotb 中断言每轮计数增量。首轮预期 RX、TX 各加 2，第二轮命中缓存时各加 1。可再用目的端口 1235 检查过滤，随后用 1234 检查仍能回显。[扩展实验](udp-verification.md#基线之后的两个小实验) | 计数器与扩展用例待实现 |
+| **4 · 修改 RTL 并写自检用例** | 给端口 1 的 MAC 用户侧增加收、发帧计数器，各自在接受帧尾时加一。 | 在 cocotb 中断言复位值和每轮计数增量，再把增量对应到 GTKWave 中的 UDP、ARP 帧尾。[复现实验](udp-verification.md#复现-mac-帧计数) | 4.1 两轮自检与波形核对通过，目的端口过滤为可选后续实验 |
 | 5 · 时钟、时序与上板 | 从端口 1 TX 时钟追到业务时钟，核对 MAC 收发 FIFO 两侧的时钟，并与单时钟的 `udp_payload_fifo` 对照。 | 综合、布局布线后，核查时钟约束、跨时钟域（CDC）报告及建立和保持余量。有 X10 板卡时，用主机抓包和 ILA 对照同一笔回显。[Vivado 信号与报告](vivado.md#下一步看哪些信号与报告) | 工程已重建，时序和板级收发待实测 |
 
-**下一次实验**从 `fpga_core.v` 的 `eth_mac_10g_fifo_inst` 开始。分别在 `rx_axis_*` 和 `tx_axis_*` 接受帧尾时计数，再用前两阶段的 UDP、ARP 帧序核对每轮增量。[端口 1 的 MAC 用户侧连线](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/example/ExaNIC_X10/fpga/rtl/fpga_core.v#L319-L339)
+**下一次可做目的端口过滤。** 沿用已命中 ARP 缓存的主机，先向 `1235` 发包，在观察窗口内检查 RX 加 1、TX 加 0，再向 `1234` 发包，检查回显载荷和两个方向各加 1。[扩展实验](udp-verification.md#基线之后的两个小实验)
 
 上游源码在本目录的 `verilog-ethernet/`，固定于 `77320a9471d19c7dd383914bc049e02d9f4f1ffb`。工作目录中的 [create_project.tcl](create_project.tcl) 和 [inspect_design.tcl](inspect_design.tcl) 用于创建工程和导出报告。上游已将后续开发转至 Taxi，本项目复现沿用上述提交。[固定版本的 X10 示例](https://github.com/alexforencich/verilog-ethernet/tree/77320a9471d19c7dd383914bc049e02d9f4f1ffb/example/ExaNIC_X10/fpga)
