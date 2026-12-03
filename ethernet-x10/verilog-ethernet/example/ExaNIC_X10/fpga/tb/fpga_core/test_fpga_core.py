@@ -33,8 +33,7 @@ import cocotb_test.simulator
 import cocotb
 from cocotb.log import SimLog
 from cocotb.clock import Clock
-#from cocotb.triggers import RisingEdge, with_timeout
-from cocotb.triggers import FallingEdge, RisingEdge, with_timeout
+from cocotb.triggers import FallingEdge, RisingEdge, Timer, with_timeout
 
 from cocotbext.eth import XgmiiFrame, XgmiiSource, XgmiiSink
 
@@ -83,11 +82,19 @@ class TB:
             getattr(self.dut, f"sfp_{y}_rx_rst").value = 0
             getattr(self.dut, f"sfp_{y}_tx_rst").value = 0
 
-# phase 4
+
 async def read_counts(dut):
     await FallingEdge(dut.clk)
     return int(dut.rx_frame_count.value), int(dut.tx_frame_count.value)
-#done
+
+
+def check_udp_echo(request, reply):
+    assert IP in reply and UDP in reply, reply.summary()
+    assert (reply.src, reply.dst) == (request.dst, request.src)
+    assert (reply[IP].src, reply[IP].dst) == (request[IP].dst, request[IP].src)
+    assert (reply[UDP].sport, reply[UDP].dport) == (request[UDP].dport, request[UDP].sport)
+    assert bytes(reply[UDP].payload) == bytes(request[UDP].payload)
+
 
 @cocotb.test()
 async def run_test(dut):
@@ -151,13 +158,7 @@ async def run_test(dut):
 
     tb.log.info("RX packet: %s", repr(rx_pkt))
 
-    assert rx_pkt.dst == test_pkt.src
-    assert rx_pkt.src == test_pkt.dst
-    assert rx_pkt[IP].dst == test_pkt[IP].src
-    assert rx_pkt[IP].src == test_pkt[IP].dst
-    assert rx_pkt[UDP].dport == test_pkt[UDP].sport
-    assert rx_pkt[UDP].sport == test_pkt[UDP].dport
-    assert rx_pkt[UDP].payload == test_pkt[UDP].payload
+    check_udp_echo(test_pkt, rx_pkt)
 
     rx1, tx1 = await read_counts(dut)
     delta1 = (rx1 - rx0, tx1 - tx0)
@@ -172,18 +173,41 @@ async def run_test(dut):
     frame = await with_timeout(tb.sfp_sink[0].recv(), 20, "us")
     reply = Ether(bytes(frame.get_payload()))
     tb.log.info("UDP2 first reply: %s", reply.summary())
-    assert IP in reply and UDP in reply, reply.summary()
-    assert (reply.src, reply.dst) == (second_pkt.dst, second_pkt.src)
-    assert (reply[IP].src, reply[IP].dst) == (ip.dst, ip.src)
-    assert (reply[UDP].sport, reply[UDP].dport) == (udp.dport, udp.sport)
-    assert bytes(reply[UDP].payload) == second_payload
+    check_udp_echo(second_pkt, reply)
     tb.log.info("UDP2 echo verified")
 
     rx2, tx2 = await read_counts(dut)
     delta2 = (rx2 - rx1, tx2 - tx1)
     tb.log.info("UDP2 frame delta RX=%d TX=%d", *delta2)
     assert delta2 == (1, 1), delta2
-    
+
+    filtered_pkt = eth / ip / UDP(sport=udp.sport, dport=1235) / second_payload
+    tb.log.info("UDP3 request dport=1235")
+    await tb.sfp_source[0].send(XgmiiFrame.from_payload(filtered_pkt.build()))
+    await tb.sfp_source[0].wait()
+    tb.log.info("UDP3 quiet window start (20 us)")
+    await Timer(20, units="us")
+    assert tb.sfp_sink[0].empty(), "Unexpected SFP 1 TX frame for UDP port 1235"
+
+    rx3, tx3 = await read_counts(dut)
+    delta3 = (rx3 - rx2, tx3 - tx2)
+    tb.log.info("UDP3 frame delta RX=%d TX=%d", *delta3)
+    assert delta3 == (1, 0), delta3
+
+    recovery_payload = bytes([0xA5]) * 64
+    recovery_pkt = eth / ip / udp / recovery_payload
+    tb.log.info("UDP4 request dport=1234")
+    await tb.sfp_source[0].send(XgmiiFrame.from_payload(recovery_pkt.build()))
+    frame = await with_timeout(tb.sfp_sink[0].recv(), 20, "us")
+    reply = Ether(bytes(frame.get_payload()))
+    check_udp_echo(recovery_pkt, reply)
+    tb.log.info("UDP4 echo verified (%d bytes of 0xA5)", len(recovery_payload))
+
+    rx4, tx4 = await read_counts(dut)
+    delta4 = (rx4 - rx3, tx4 - tx3)
+    tb.log.info("UDP4 frame delta RX=%d TX=%d", *delta4)
+    assert delta4 == (1, 1), delta4
+
     await RisingEdge(dut.clk)
     await RisingEdge(dut.clk)
 

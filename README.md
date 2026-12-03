@@ -11,7 +11,7 @@
 | 选修 · RISC-V 系统 | 做内核或 BSP 时跟踪一次系统调用。做处理器验证时对照指令跟踪和定时器访问。 | 从 [RISC-V 项目规划](riscv-systems/README.md)选 [xv6 与 GDB](riscv-systems/xv6.md) 或 [Ibex 裸机与验证](riscv-systems/ibex.md)。 |
 | 选修 · Linux RDMA | 读用户态 verbs 和连接管理代码，再用可用的 RDMA 设备验证一次通信。 | 按 [RDMA 源码、构建与通信实验](linux-rdma/README.md)推进。 |
 
-**当前进度（2026-12-02）。** Windows 已用 Vivado MCP 展开 X10 RTL。Ubuntu 已启动 xv6 并运行用户程序，XSim 最小用例和 X10 原始 UDP 回显用例也已通过。X10 阶段 4.1 已在端口 1 验证两轮 MAC 收发帧计数，并用 GTKWave 核对了六个帧尾。串口终端、独立计数器与 FIFO 实验待做。[X10 学习日志](ethernet-x10/log.md#端口-1-的六个帧尾)
+**当前进度（2026-12-03）。** Windows 已用 Vivado MCP 展开 X10 RTL。Ubuntu 已启动 xv6 并运行用户程序，XSim 最小用例和 X10 原始 UDP 回显用例也已通过。X10 阶段 4.2 已用 MAC 帧计数和 FIFO 写握手验证 UDP 端口过滤，下次从端口 1 的时钟域开始。串口终端、独立计数器与 FIFO 实验待做。[X10 学习日志](ethernet-x10/log.md#udp-目的端口过滤实测) · [第五阶段实验计划](ethernet-x10/vivado.md#第五阶段实验计划)
 
 ## 获取工程
 
@@ -20,7 +20,7 @@ git clone https://github.com/Comestones/linux-riscv_learning.git
 cd linux-riscv_learning
 ```
 
-X10 的完整源码、实验 RTL 和 cocotb 用例都随主仓库检出。直接在 `ethernet-x10/verilog-ethernet/` 编辑并提交，另一台电脑用 `git pull --ff-only` 同步。[X10 源码](ethernet-x10/verilog-ethernet/) · [双包回显自检](ethernet-x10/udp-verification.md#复现-mac-帧计数) · [上游许可证](ethernet-x10/verilog-ethernet/COPYING)
+X10 的完整源码、实验 RTL 和 cocotb 用例都随主仓库检出。直接在 `ethernet-x10/verilog-ethernet/` 编辑并提交，另一台电脑用 `git pull --ff-only` 同步。[X10 源码](ethernet-x10/verilog-ethernet/) · [UDP 回显与端口过滤自检](ethernet-x10/udp-verification.md#复现-mac-帧计数) · [上游许可证](ethernet-x10/verilog-ethernet/COPYING)
 
 xv6 的内核、用户程序和构建脚本也随主仓库检出。直接在 `riscv-systems/xv6-riscv/` 编辑，提交并推送后，其他电脑就能用 `git pull --ff-only` 同步。[xv6 源码](riscv-systems/xv6-riscv/) · [QEMU 启动步骤](riscv-systems/xv6.md#重现已完成的启动) · [上游许可证](riscv-systems/xv6-riscv/LICENSE)
 

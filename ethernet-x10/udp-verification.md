@@ -1,6 +1,6 @@
 # 跟踪一个 UDP 回包并运行 X10 自检
 
-业务 RTL 和测试都在主仓库的 `verilog-ethernet/example/ExaNIC_X10/fpga/` 下。pytest 入口 `test_fpga_core` 编译同一示例的 `rtl/fpga_core.v`，再由 cocotb 的 `run_test` 检查两轮 UDP 回显和 MAC 收发帧计数。[业务核心源码](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v) · [两包测试与计数断言](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py)
+业务 RTL 和测试都在主仓库的 `verilog-ethernet/example/ExaNIC_X10/fpga/` 下。pytest 入口 `test_fpga_core` 编译同一示例的 `rtl/fpga_core.v`。cocotb 的 `run_test` 在一次复位后先检查两轮 UDP 回显，再向两个不同的目的端口发包，每轮都核对 MAC 收发帧计数。[业务核心源码](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v) · [完整自检](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py)
 
 ## 用一笔事务读 RTL
 
@@ -31,27 +31,69 @@ iverilog -V
 test -f verilog-ethernet/example/ExaNIC_X10/fpga/lib/eth/rtl/udp_64.v && echo "RTL OK"
 ```
 
-## 复现 MAC 帧计数
-
-终端显示 `RTL OK` 后，在同一个 `ethernet-x10/` 目录运行仓库中的测试。两轮共用一次复位，日志写入本机的 `sim/`，波形在测试文件旁的 `sim_build/`。
-
-```bash
-set -o pipefail
-tb=verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core
-WAVES=1 SIM=icarus sim/.venv/bin/python -m pytest -v -s --log-cli-level=INFO \
-    "$tb/test_fpga_core.py::test_fpga_core" 2>&1 | tee sim/x10-stage4.log
-grep -E 'frame delta|TESTS=|[0-9]+ passed' sim/x10-stage4.log
-gtkwave "$tb/sim_build/test_fpga_core/fpga_core.fst"
-```
-
-首轮应看到 `UDP1 frame delta RX=2 TX=2`，第二轮应看到 `UDP2 frame delta RX=1 TX=1`，pytest 汇总为 `1 passed`。[两轮计数与波形](log.md#端口-1-的六个帧尾)
-
 ## 基线之后的两个小实验
 
-1. **目的端口过滤。** 把输入目的端口改为 `1235`，在事先规定的观察窗口内检查没有匹配的 UDP 回包，随后再发一个合法请求检查仍能响应。保留种子或输入报文、窗口长度和波形。
-2. **MAC 帧计数（12 月 2 日已通过）。** 在端口 1 的 MAC 用户侧用 `tvalid && tready && tlast` 计一帧。首轮 RX 加 2（UDP 请求、ARP 应答），TX 加 2（ARP 请求、UDP 回包）。第二轮 ARP 缓存命中，RX、TX 各加 1。ADV 的串口查询可复用[终端工程](../uart-fifo-terminal/README.md)。[两轮计数与波形](log.md#端口-1-的六个帧尾)
+### 复现 MAC 帧计数
 
-每次记录 Git 提交、平台和工具版本，再记输入、DUT 边界、断言、退出码及日志位置。失败时从第一处偏离的事务回查 RTL 或测试预期。
+一次仿真跑完四轮，先读日志里的 `UDP1` 和 `UDP2`。端口 1 的 MAC 用户侧在 `clk` 上升沿接受帧尾（`tvalid && tready && tlast`）时加一。首轮 RX 加 2（UDP 请求、ARP 应答），TX 加 2（ARP 请求、UDP 回包）。第二轮 ARP 缓存命中，RX 和 TX 各加 1。这六个帧尾让第五步从累计值 `(3, 3)` 开始。[仿真命令](#3-运行仿真并核对日志) · [两轮计数与波形](log.md#端口-1-的六个帧尾)
+
+ADV 的串口查询可复用串口终端工程。[串口终端](../uart-fifo-terminal/README.md)
+
+### 阶段 4 第 5 步 UDP 目的端口过滤
+
+#### 1. 在 RTL 中预测哪一包会回显
+
+打开主仓库的 `fpga_core.v`，搜索下面两行。IDE 中 `sim/udp-pair/` 下的同名文件是 12 月 2 日的工作副本。假设 `rx_udp_hdr_valid=1`，把目的端口依次代入 `1235`、`1234`，先写下两次的 `match_cond` 和 `tx_udp_hdr_valid`。[端口比较与回包头](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v#L256)
+
+```verilog
+wire match_cond = rx_udp_dest_port == 1234;
+assign tx_udp_hdr_valid = rx_udp_hdr_valid & match_cond;
+```
+
+接着搜 `rx_fifo_udp_payload_axis_tvalid` 和 `rx_udp_payload_axis_tready`。处理 `1235` 的载荷时，`no_match_reg` 让接收侧可以一直取到末拍，`match_cond_reg=0` 使回显 FIFO 的写入有效信号保持为 0。回到 `rx_frame_count`，看它在 MAC 用户侧计数的位置，预测这包会让哪个计数器加一。[载荷握手](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v#L299) · [MAC 帧计数器](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v#L86)
+
+#### 2. 在测试台跟踪两笔请求
+
+打开 `run_test()`，从 `assert delta2 == (1, 1)` 往下读。两包都从主机 `192.168.1.100:5678` 发到 FPGA `192.168.1.128`，沿用第二轮的 ARP 缓存。`read_counts(dut)` 在 `clk` 下降沿读取上升沿已更新的计数器。把这次读数减去上一包结束时的读数，就得到本包的增量。
+
+- **UDP3 发往 1235。** 保留第二包倒序的 256 字节载荷，只改 UDP 目的端口。`send()` 将帧放入源队列，`await tb.sfp_source[0].wait()` 等主机发完并回到空闲，然后 `Timer(20, units="us")` 计满 20 µs 仿真时间。期间不从接收队列取帧，期满检查 `tb.sfp_sink[0].empty()`，任何完整输出帧都会使断言失败。同时要求相对 `(rx2, tx2)` 的增量为 `(1, 0)`，这样也验证了请求确实到达 MAC。[UDP3 激励与断言](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py#L184)
+- **UDP4 发往 1234。** 换成 64 个 `0xA5`，用 `with_timeout(..., 20, "us")` 等端口 1 发出的第一帧。核对回包的 MAC、IP 源和目的地址互换，UDP 端口为 `1234 → 5678`，载荷逐字节相同。相对 `(rx3, tx3)` 的增量应为 `(1, 1)`。这包能检出过滤上一包后接收通路卡住或 FIFO 混入旧载荷的问题。[UDP4 激励与断言](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py#L197) · [回包字段检查](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py#L91)
+
+#### 3. 运行仿真并核对日志
+
+准备好上面的 Python 环境后，从主仓库根目录新开一个 Bash 终端执行。每次运行会在本机生成日志和 FST 波形。
+
+```bash
+cd ethernet-x10
+tb=verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core
+set -o pipefail
+WAVES=1 SIM=icarus sim/.venv/bin/python -m pytest -v -s --log-cli-level=INFO \
+    "$tb/test_fpga_core.py::test_fpga_core" 2>&1 | tee sim/x10-stage4-step5.log
+printf '退出码 %s\n' "$?"
+grep -E 'frame delta|quiet window|UDP4 echo verified|TESTS=|[0-9]+ passed' sim/x10-stage4-step5.log
+```
+
+按日志顺序对照下表。`frame delta` 是本轮增量，右列是波形中两个寄存器的读数。四轮在同一个 pytest 用例内完成，验收时还应看到 `UDP4 echo verified (64 bytes of 0xA5)`、`TESTS=1 PASS=1 FAIL=0 SKIP=0`、`1 passed` 和退出码 `0`。
+
+| 请求 | 本轮 RX / TX 增量 | 包后 RX / TX 累计 |
+| --- | --- | --- |
+| UDP1，首次回显，含 ARP 解析 | 2 / 2 | 2 / 2 |
+| UDP2，缓存命中 | 1 / 1 | 3 / 3 |
+| UDP3，端口 1235 | 1 / 0 | 4 / 3 |
+| UDP4，端口 1234 | 1 / 1 | 5 / 4 |
+
+#### 4. 在 GTKWave 对照丢弃和回显
+
+在刚才的终端运行 `gtkwave "$tb/sim_build/test_fpga_core/fpga_core.fst"`，展开顶层 `fpga_core`。先加 `clk`、`rx_udp_hdr_valid`、`rx_udp_hdr_ready`、`rx_udp_dest_port`、`match_cond`、`tx_udp_hdr_valid`、`rx_frame_count` 和 `tx_frame_count`。把端口设为十进制。读握手时看 `clk` 上升沿左侧的信号值，报头 valid 和 ready 同为 1 就在该沿交付。读更新后的计数时看上升沿右侧。
+
+- 放大 **5.9–6.3 µs**。在 `6009.6 ns` 接受 `1235` 的报头，`match_cond=0`、`tx_udp_hdr_valid=0`。在 `6201.6 ns`，RX 从 3 变为 4。加上 `rx_udp_payload_axis_` 开头的 `tvalid`、`tready`、`tlast` 和 FIFO 的 `rx_fifo_udp_payload_axis_tvalid`，找出接收侧交付末拍、FIFO 写入有效仍为 0 的上升沿。
+- 放大 **26.1–26.5 µs**。在 `26118.4 ns` 接受 `1234` 的报头，`match_cond=1`、`tx_udp_hdr_valid=1`。加上 `rx_fifo_udp_payload_axis_tready`，数出 FIFO 的 8 次写握手（每拍 8 字节）。最后在 `26400.0 ns` 看到 TX 从 3 变为 4。[12 月 3 日波形与日志读数](log.md#udp-目的端口过滤实测)
+
+要直接读出每包写了几拍，展开 `udp_payload_fifo` 并加入 `wr_ptr_reg`。这两包对应的十六进制指针变化分别为 `040 → 040`、`040 → 048`。将显示格式设为十进制，就能读出起点 64 和终点 72。[写指针、时间区间与端口的问答](log.md#端口和波形问答)
+
+如果 UDP3 的收、发增量都是 0，先查 `rx_axis_tvalid && rx_axis_tready && rx_axis_tlast` 有没有交付请求帧尾。如果 UDP4 超时，先看 UDP3 的载荷末拍是否已握手，再看 UDP4 的 `tx_udp_hdr_valid` 和 FIFO 写握手。
+
+复跑时记下 Git 提交、平台和工具版本，再记输入、DUT 边界、断言、退出码及日志位置。
 
 ## 在 Ubuntu 运行原始 pytest
 

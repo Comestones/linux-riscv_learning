@@ -2,11 +2,55 @@
 
 每次学习在本页按日期追加一节，最近一次放在最上面。[工程框架](README.md#工程框架) · [仿真环境与固定依赖](udp-verification.md#在-ubuntu-准备仿真环境)
 
-## 2026-12-03 · 两台电脑如何取得同一份实验源码？
+## 2026-12-03 · 阶段 4.2，UDP 目的端口过滤
+
+### 两台电脑如何取得同一份实验源码？
 
 从今天起，`ethernet-x10/verilog-ethernet/` 的完整源码随主仓库提交。端口 1 的两个帧计数器和两包自检都在 `example/ExaNIC_X10/fpga/` 下。新机器克隆后直接从这里编译和运行，过去记录中的 `sim/udp-pair/` 是 12 月 2 日实验所用的本地工作树。[帧计数器](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v) · [计数断言](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py) · [运行命令](udp-verification.md#复现-mac-帧计数)
 
 在 Ubuntu 上用普通 `git clone` 检出迁移后的源码，复用已有 Python 环境运行 Icarus。首轮 `RX=2 TX=2`，第二轮 `RX=1 TX=1`，pytest 汇总为 `1 passed`，并生成 `fpga_core.fst`。
+
+### UDP 目的端口过滤实测
+
+阶段 4 第 5 步在主仓库 `b98e9322a2` 的工作区扩展了 `run_test()`。两轮基线仍分别得到 `RX=2 TX=2`、`RX=1 TX=1`。接着沿用同一主机和已有的 ARP 缓存，每发一包都把 MAC 收发计数与上一个检查点比较。[分步复现](udp-verification.md#阶段-4-第-5-步-udp-目的端口过滤) · [两笔请求与断言](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py#L184)
+
+- [x] **UDP3，目的端口 1235。** 主机发完后，观察窗口从 5894.4 ns 持续到 25894.4 ns。测试台监听 FPGA 端口 1 输出的 `sfp_sink[0]` 队列为空，下一业务时钟下降沿读到累计 `(4, 3)`，这一包的增量为 `RX=1 TX=0`。
+- [x] **UDP4，目的端口 1234。** 26534.4 ns 收齐回包，方向为 `192.168.1.128:1234 → 192.168.1.100:5678`，64 个 `0xA5` 逐字节一致。26537.6 ns 读到累计 `(5, 4)`，相对 UDP3 的增量为 `RX=1 TX=1`。
+
+下表取自本次 `fpga_core.fst`。在业务时钟上升沿前看报头和载荷的 valid/ready，在 MAC 接受帧尾的上升沿后读计数器。
+
+| 请求 | UDP 报头握手 | RX 载荷握手 / 回显 FIFO 写握手 | MAC 用户侧接受帧尾 |
+| --- | --- | --- | --- |
+| UDP3 | 6009.6 ns，`match_cond=0`，`tx_udp_hdr_valid=0` | 32 / 0，6220.8 ns 接受丢弃载荷的末拍 | 6201.6 ns，RX 从 3 加到 4 |
+| UDP4 | 26118.4 ns，`match_cond=1`，`tx_udp_hdr_valid=1` | 8 / 8，26176.0 ns 将末拍写入 FIFO | 26156.8 ns，RX 从 4 加到 5。26400.0 ns，TX 从 3 加到 4 |
+
+本次使用 Ubuntu 24.04.4、Python 3.10.22、Icarus Verilog 12.0 和 cocotb 1.7.2。`sim/x10-stage4-step5.log` 记录仿真在 26547.2 ns 结束。提交前在新的构建目录复跑，四轮增量相同，cocotb 汇总为 `TESTS=1 PASS=1 FAIL=0 SKIP=0`，pytest 为 `1 passed`，退出码为 `0`。按实验指南运行时，波形位于测试文件旁的 `sim_build/test_fpga_core/fpga_core.fst`。
+
+### 端口和波形问答
+
+**目的端口 1234、1235 指主机还是 FPGA？** 看这一包发给谁。请求里主机的源端口是 `5678`，目的 IP 是 FPGA 的 `192.168.1.128`。回包时地址和端口互换，主机在 `5678` 收到回显。[主机构造请求](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py#L113) · [FPGA 填回包端口](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v#L287)
+
+```mermaid
+sequenceDiagram
+    participant H as 主机 192.168.1.100
+    participant F as FPGA 192.168.1.128
+    H->>F: UDP3　5678 → 1235
+    Note over F: MAC 收到帧，回显逻辑丢弃载荷
+    H->>F: UDP4　5678 → 1234
+    F-->>H: 回显　1234 → 5678，64 字节
+```
+
+**SFP 1 和以太网是什么关系？** SFP 是 Small Form-factor Pluggable，即小型可插拔收发模块的规格。X10 的第 1 个 SFP+ 插槽可以插光模块接光纤，也可以接直连铜缆。换到实板，这两笔请求会走同一个 10G 以太网接口，经 PHY 到 MAC，协议栈拆出 UDP 头后才检查目的端口。仿真里的 `sfp_source[0]` 直接从端口 1 的 XGMII 向 MAC 送帧。[板卡规格，第 2 页](https://www.phitech.com.tw/file/Exablaze/ExaNIC_X10_Datasheet.pdf#page=2) · [测试台接入点](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py#L56)
+
+**FIFO 写了几次，为什么 GTKWave 显示的是 `040`？** 在 `fpga_core → udp_payload_fifo` 加入 `wr_ptr_reg`、`clk`、`s_axis_tvalid`、`s_axis_tready`。本次每有一个上升沿接受数据，写指针就加一。前两包各有 256 字节，每拍 8 字节，各写 32 拍，所以 UDP3 开始时指针已是十进制 64，按十六进制显示为 `040`。UDP3 结束仍是 `040`，这包写了 0 次。截图中红线在 26171.110 ns，UDP4 的指针是 `047`。末拍已经有效，到 26176.0 ns 的上升沿才从 `047` 变到 `048`。这一包的增量是 `0x048 - 0x040 = 8`。[FIFO 写握手](verilog-ethernet/lib/axis/rtl/axis_fifo.v#L310) · [写指针加一](verilog-ethernet/lib/axis/rtl/axis_fifo.v#L337)
+
+**为什么放大 5.9–6.3 µs 和 26.1–26.2 µs？代码在哪里对应？** 先用日志定位请求，再在波形中找报头和载荷的握手。5635.2 ns 时测试台将 UDP3 入队，发完后 `sfp_source[0].wait()` 返回，开始计时。第一个放大区间能看到 UDP3 的报头和载荷末拍。代码里的 `Timer(20, units="us")` 是检查端口有没有输出的完整观察期。计时结束后，`read_counts()` 再等一个下降沿，25897.6 ns 才发 UDP4。它从 26131.2 ns 开始写 FIFO，业务时钟周期为 6.4 ns，第八拍在 `26131.2 + 7 × 6.4 = 26176.0 ns`，所以第二个放大区间能看全 8 拍。[业务时钟](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py#L48) · [等待窗口与下一包](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py#L187)
+
+**如果把 FPGA 的比较值改成 1235，会怎样？** 按现有代码推演，原测试的第一包仍发往 `1234`，MAC 收帧数会加一，回显 FIFO 写入 0 拍。发送侧没有回包需要查询主机 MAC，测试台打印 `receive ARP request` 后会在第一次没有超时的 `recv()` 等待，后续三包也走不到。如果要验证监听 `1235` 的设计，测试台的正例要发往 `1235`、负例要发往 `1234`，日志里的端口号也要随激励更新。此时预计四轮 RX/TX 增量仍依次为 `(2, 2)`、`(1, 1)`、`(1, 0)`、`(1, 1)`。[RTL 比较条件](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v#L256) · [第一轮等待 ARP](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py#L121)
+
+**今天的体会。** 我需要把测试台发的包、FPGA 匹配的端口和断言期待的结果对应起来。正例要检查 FPGA 把哪些字节回给了谁。负例要故意发到另一个端口，既确认 MAC 确实收到了请求，也确认载荷没写进 FIFO，观察期内没有发出帧。把同一包在激励、RTL、波形和断言里都对上，实验才形成逻辑闭环。
+
+下次沿端口 1 的 RX FIFO 从写时钟追到读时钟，把今天看到的业务时钟和板上的收发时钟对应起来。[第五阶段实验计划](vivado.md#第五阶段实验计划)
 
 ## 2026-12-02 · 阶段 4.1，端口 1 的 MAC 帧计数
 
