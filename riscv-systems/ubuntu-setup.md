@@ -11,7 +11,7 @@
 
 ## 多机如何复现同一次实验
 
-Windows 和 Ubuntu 各自检出仓库，使用相同主仓库和子模块提交。每台机器保留独立的构建目录和虚拟环境。Linux 用 Git 检出目录符号链接和脚本权限。启动测试前记录提交、工具版本、工作区改动、命令与结果位置。两机可各自操作，需远程调用时再用 Remote-SSH，并确认 Python、扩展和 MCP 所在机器。[VS Code Remote-SSH](https://code.visualstudio.com/docs/remote/ssh)
+Windows 和 Ubuntu 检出相同的主仓库提交，就能得到相同的 xv6 和 X10 源码。每台机器保留独立的构建目录和虚拟环境。Linux 用 Git 检出目录符号链接和脚本权限。启动测试前记录提交、工具版本、工作区改动、命令与结果位置。两机可各自操作，需远程调用时再用 Remote-SSH，并确认 Python、扩展和 MCP 所在机器。[VS Code Remote-SSH](https://code.visualstudio.com/docs/remote/ssh)
 
 ## 将来重装时的参考
 

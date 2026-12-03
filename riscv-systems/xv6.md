@@ -1,13 +1,14 @@
 # xv6 的系统调用、页表与异常
 
-当前 xv6 子模块固定在 `fa2ddcb7ca87a77af579380a6eafd5aff163b44f`。本地入口为 `riscv-systems/xv6-riscv/`，该版本 Makefile 要求 QEMU ≥ 7.2。2026-11-18 用 Ubuntu 的 RISC-V GCC 13.3.0、Binutils、QEMU 8.2.2 和 GDB Multiarch 15.1 完成首次启动。[固定版本的 Makefile](https://github.com/mit-pdos/xv6-riscv/blob/fa2ddcb7ca87a77af579380a6eafd5aff163b44f/Makefile)
+主仓库直接跟踪 `riscv-systems/xv6-riscv/` 下的源码，导入自 MIT 的 xv6-riscv 提交 `fa2ddcb7ca87a77af579380a6eafd5aff163b44f`，保留了原始 MIT 许可证。今后的内核与用户程序改动都可以在这个目录里直接提交。[本仓库的 xv6 源码](xv6-riscv/) · [上游提交](https://github.com/mit-pdos/xv6-riscv/commit/fa2ddcb7ca87a77af579380a6eafd5aff163b44f) · [许可证](xv6-riscv/LICENSE)
+
+该版本要求 QEMU ≥ 7.2。2026-11-18 用 Ubuntu 的 RISC-V GCC 13.3.0、Binutils、QEMU 8.2.2 和 GDB Multiarch 15.1 完成首次启动。[Makefile](xv6-riscv/Makefile)
 
 ## 重现已完成的启动
 
-在 Ubuntu 进入主仓库根目录，运行下面三行命令。
+在已装好 RISC-V GCC、Binutils 和 QEMU 的 Ubuntu 上，从主仓库根目录执行以下命令。
 
 ```bash
-git submodule update --init -- riscv-systems/xv6-riscv
 cd riscv-systems/xv6-riscv
 make qemu
 ```
@@ -17,8 +18,8 @@ make qemu
 ## 用 GDB 跟踪一次系统调用
 
 1. Ubuntu 终端一在 xv6 目录运行 `make qemu-gdb`。终端二进入同一目录运行 `gdb-multiarch -nx -x .gdbinit`，使用 Makefile 生成的端口和内核符号。
-2. 在 `syscall` 设断点并继续运行。从断下的进程辨认系统调用号、trapframe 中的参数、分发表以及返回值写回的位置。选择一次 `write`，对照用户态的 `ecall`、内核入口、分发和返回用户态的顺序。[内核分发](https://github.com/mit-pdos/xv6-riscv/blob/fa2ddcb7ca87a77af579380a6eafd5aff163b44f/kernel/syscall.c)
-3. 做 MIT 的 `trace` 实验时，按同一学年的说明另取实验仓库和指定分支。保存测试命令、结果和一次断点记录。固定子模块用于源码阅读和启动复现。[MIT 2025 系统调用实验](https://pdos.csail.mit.edu/6.1810/2025/labs/syscall.html) · [实验调试指南](https://pdos.csail.mit.edu/6.1810/2025/labs/guidance.html)
+2. 在 `syscall` 设断点并继续运行。从断下的进程辨认系统调用号、trapframe 中的参数、分发表以及返回值写回的位置。选择一次 `write`，对照用户态的 `ecall`、内核入口、分发和返回用户态的顺序。[内核分发](xv6-riscv/kernel/syscall.c)
+3. 做 MIT 的 `trace` 实验时，按同一学年的说明另取实验仓库和指定分支。保存测试命令、结果和一次断点记录。[MIT 2025 系统调用实验](https://pdos.csail.mit.edu/6.1810/2025/labs/syscall.html) · [实验调试指南](https://pdos.csail.mit.edu/6.1810/2025/labs/guidance.html)
 
 ## 页表与异常
 

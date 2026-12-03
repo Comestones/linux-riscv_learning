@@ -22,15 +22,17 @@ cd linux-riscv_learning
 
 X10 的完整源码、实验 RTL 和 cocotb 用例都随主仓库检出。直接在 `ethernet-x10/verilog-ethernet/` 编辑并提交，另一台电脑用 `git pull --ff-only` 同步。[X10 源码](ethernet-x10/verilog-ethernet/) · [双包回显自检](ethernet-x10/udp-verification.md#复现-mac-帧计数) · [上游许可证](ethernet-x10/verilog-ethernet/COPYING)
 
-**已有旧版 X10 子模块的电脑只需迁移一次。** 如果 `ethernet-x10/verilog-ethernet/.git` 仍存在，先检查 `git -C ethernet-x10/verilog-ethernet status --short`。工作区干净且需要的本地波形、构建结果已另存时，可在旧版主仓库根目录用以下命令完成首次更新。
+xv6 的内核、用户程序和构建脚本也随主仓库检出。直接在 `riscv-systems/xv6-riscv/` 编辑，提交并推送后，其他电脑就能用 `git pull --ff-only` 同步。[xv6 源码](riscv-systems/xv6-riscv/) · [QEMU 启动步骤](riscv-systems/xv6.md#重现已完成的启动) · [上游许可证](riscv-systems/xv6-riscv/LICENSE)
 
-```bash
-git submodule deinit -- ethernet-x10/verilog-ethernet
-git pull --ff-only
-```
+**已克隆旧版的电脑只需迁移一次。** 在旧版主仓库根目录，查看下表中哪些目录含有 `.git`。对每个含有 `.git` 的目录，先用 `git -C <目录> status --short` 检查改动。工作区干净且要保留的本地波形、镜像或其他构建结果已另存时，再执行对应命令。
 
-若旧目录里还有要保留的改动或实验结果，直接在旁边新建一个克隆即可继续使用两份工作区。
+| 旧子模块目录 | 首次更新前执行 |
+| --- | --- |
+| `ethernet-x10/verilog-ethernet/` | `git submodule deinit -- ethernet-x10/verilog-ethernet` |
+| `riscv-systems/xv6-riscv/` | `git submodule deinit -- riscv-systems/xv6-riscv` |
 
-学习 xv6 或 RDMA 时，在主仓库根目录运行 `git submodule update --init --recursive`，取得这两个项目的固定版本。[xv6 许可证](https://github.com/mit-pdos/xv6-riscv/blob/fa2ddcb7ca87a77af579380a6eafd5aff163b44f/LICENSE) · [rdma-core 许可证](https://github.com/linux-rdma/rdma-core/blob/04da5a0496764ce7f4c11d8f5b28d2d613f8902b/COPYING.md)
+然后运行 `git pull --ff-only`。如果两个旧子模块都未初始化，直接拉取即可。若旧目录里还有要保留的改动或实验结果，也可以在旁边新建一个克隆，保留原工作区。
+
+学习 RDMA 时，在主仓库根目录运行 `git submodule update --init --recursive -- linux-rdma/rdma-core` 取得 rdma-core 的固定版本。[rdma-core 许可证](https://github.com/linux-rdma/rdma-core/blob/04da5a0496764ce7f4c11d8f5b28d2d613f8902b/COPYING.md)
 
 Windows 与 Ubuntu 各用自己的工作副本，通过 Git 同步。同一次实验记录提交、工具版本、运行命令和结果。Vivado 构建目录、报告、波形和 Python 环境在本机生成。学习机已有的工具版本与跨机复现方式见 [Ubuntu 环境记录](riscv-systems/ubuntu-setup.md)。

@@ -1,6 +1,3 @@
 [submodule "rdma-core"]
 	path = linux-rdma/rdma-core
 	url = https://github.com/linux-rdma/rdma-core.git
-[submodule "xv6-riscv"]
-	path = riscv-systems/xv6-riscv
-	url = https://github.com/mit-pdos/xv6-riscv.git
