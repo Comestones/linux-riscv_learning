@@ -45,7 +45,7 @@ flowchart TB
 | [eth_mac_10g_fifo.v](verilog-ethernet/rtl/eth_mac_10g_fifo.v) · [eth_axis_rx.v](verilog-ethernet/rtl/eth_axis_rx.v) · [eth_axis_tx.v](verilog-ethernet/rtl/eth_axis_tx.v) | MAC 在 XGMII 与 AXI4-Stream 之间收发整帧，收发 FIFO 连接端口时钟与业务时钟。随后 `eth_axis_rx` 拆出目的 MAC、源 MAC 和 EtherType，发送时 `eth_axis_tx` 将这些字段拼回帧头。 |
 | [udp_complete_64.v](verilog-ethernet/rtl/udp_complete_64.v) · [ip_complete_64.v](verilog-ethernet/rtl/ip_complete_64.v) · [arp.v](verilog-ethernet/rtl/arp.v) | 先看 EtherType 如何把 IPv4（`0x0800`）和 ARP（`0x0806`）分开，再看 IPv4 的协议号 `17` 如何选中 UDP。发送方向上，IPv4 向 ARP 模块查询下一跳 MAC，ARP 帧和 IPv4 帧共用同一个 MAC 发出。 |
 | [业务核心 fpga_core.v](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v) · [axis_fifo.v](verilog-ethernet/lib/axis/rtl/axis_fifo.v) | 搜 `match_cond` 找到端口过滤。匹配时，请求的源 IP 成为回包目的 IP，两个 UDP 端口互换。再搜 `udp_payload_fifo`，看载荷怎样经同一业务时钟下的 FIFO 送回发送侧。 |
-| [测试平台 test_fpga_core.py](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py) | pytest 收集 `test_fpga_core`，由它调用 cocotb-test 启动仿真器（默认 Icarus Verilog）。cocotb 的 `run_test` 用 Scapy 组包，经 `sfp_source[0]` 向端口 1 注入 UDP 请求和 ARP 应答，从 `sfp_sink[0]` 接收并检查 ARP 请求和 UDP 回包。 |
+| [测试平台 test_fpga_core.py](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py) | pytest 收集 `test_fpga_core`，由它调用 cocotb-test 启动仿真器（默认 Icarus Verilog）。`run_test` 经 `sfp_source[0]` 注入 UDP 请求和 ARP 应答，从 `sfp_sink[0]` 核对两轮回包，读取 `rx_frame_count` 和 `tx_frame_count` 断言每轮增量。 |
 
 ## 学习路线
 
@@ -61,4 +61,6 @@ flowchart TB
 
 **下一次可做目的端口过滤。** 沿用已命中 ARP 缓存的主机，先向 `1235` 发包，在观察窗口内检查 RX 加 1、TX 加 0，再向 `1234` 发包，检查回显载荷和两个方向各加 1。[扩展实验](udp-verification.md#基线之后的两个小实验)
 
-上游源码在本目录的 `verilog-ethernet/`，固定于 `77320a9471d19c7dd383914bc049e02d9f4f1ffb`。工作目录中的 [create_project.tcl](create_project.tcl) 和 [inspect_design.tcl](inspect_design.tcl) 用于创建工程和导出报告。上游已将后续开发转至 Taxi，本项目复现沿用上述提交。[固定版本的 X10 示例](https://github.com/alexforencich/verilog-ethernet/tree/77320a9471d19c7dd383914bc049e02d9f4f1ffb/example/ExaNIC_X10/fpga)
+`verilog-ethernet/` 是主仓库直接跟踪的源码目录。它从 Alex Forencich 的上游提交 `77320a9471d19c7dd383914bc049e02d9f4f1ffb` 导入，包含本项目的端口 1 帧计数器和两包自检。上游后续开发已转至 Taxi。[导入的上游版本](https://github.com/alexforencich/verilog-ethernet/tree/77320a9471d19c7dd383914bc049e02d9f4f1ffb) · [工程许可证](verilog-ethernet/COPYING) · [AXI-Stream 库许可证](verilog-ethernet/lib/axis/COPYING)
+
+Linux 仿真与 Vivado 工程从这个目录读取 RTL。工作目录中的 Tcl 脚本用于创建工程和导出报告。[create_project.tcl](create_project.tcl) · [inspect_design.tcl](inspect_design.tcl)

@@ -1,6 +1,12 @@
 # ExaNIC X10 学习日志
 
-每次学习在本页按日期追加一节，最近一次放在最上面。[工程框架](README.md#工程框架) · [仿真环境与固定依赖](udp-verification.md#在-ubuntu-运行原始-pytest)
+每次学习在本页按日期追加一节，最近一次放在最上面。[工程框架](README.md#工程框架) · [仿真环境与固定依赖](udp-verification.md#在-ubuntu-准备仿真环境)
+
+## 2026-12-03 · 两台电脑如何取得同一份实验源码？
+
+从今天起，`ethernet-x10/verilog-ethernet/` 的完整源码随主仓库提交。端口 1 的两个帧计数器和两包自检都在 `example/ExaNIC_X10/fpga/` 下。新机器克隆后直接从这里编译和运行，过去记录中的 `sim/udp-pair/` 是 12 月 2 日实验所用的本地工作树。[帧计数器](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v) · [计数断言](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py) · [运行命令](udp-verification.md#复现-mac-帧计数)
+
+在 Ubuntu 上用普通 `git clone` 检出迁移后的源码，复用已有 Python 环境运行 Icarus。首轮 `RX=2 TX=2`，第二轮 `RX=1 TX=1`，pytest 汇总为 `1 passed`，并生成 `fpga_core.fst`。
 
 ## 2026-12-02 · 阶段 4.1，端口 1 的 MAC 帧计数
 
@@ -35,7 +41,7 @@
 
 ### 波形是怎样跑出来的？
 
-从主仓库根目录开始，沿用前两个阶段的 Ubuntu 仿真环境。cocotb 在输入端先依次发送长度为 1 到 32 字节的载荷，图中取第 13 笔。`run_test_002` 在接收端循环执行“三个周期暂停，一个周期放行”。Icarus 运行 RTL，`WAVES=1` 将波形写到当前测试目录的 `axis_fifo.fst`。[环境准备](udp-verification.md#在-ubuntu-运行原始-pytest) · [测试平台的时钟与收发端](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/lib/axis/tb/axis_fifo/test_axis_fifo.py#L42-L62) · [暂停序列与载荷长度](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/lib/axis/tb/axis_fifo/test_axis_fifo.py#L403-L424)
+从主仓库根目录开始，沿用前两个阶段的 Ubuntu 仿真环境。cocotb 在输入端先依次发送长度为 1 到 32 字节的载荷，图中取第 13 笔。`run_test_002` 在接收端循环执行“三个周期暂停，一个周期放行”。Icarus 运行 RTL，`WAVES=1` 将波形写到当前测试目录的 `axis_fifo.fst`。[环境准备](udp-verification.md#在-ubuntu-准备仿真环境) · [测试平台的时钟与收发端](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/lib/axis/tb/axis_fifo/test_axis_fifo.py#L42-L62) · [暂停序列与载荷长度](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/lib/axis/tb/axis_fifo/test_axis_fifo.py#L403-L424)
 
 ```bash
 cd ethernet-x10
@@ -179,7 +185,7 @@ grep -nE 'UDP2|TESTS=|1 passed' sim/x10-udp-pair.log
 
 在 Ubuntu 的 Bash 中进入已有的 SELF 主仓库根目录，运行 `git pull --ff-only` 取回本计划。用 `command -v uv`、`command -v iverilog`、`command -v vvp` 检查工具。缺 Icarus 时用 `sudo apt install iverilog` 安装，缺 uv 时按其官方说明安装。[uv 安装说明](https://docs.astral.sh/uv/getting-started/installation/)
 
-从主仓库根目录执行环境指南的第一段命令。它会初始化子模块、进入 `ethernet-x10/`、激活 Python 3.10 虚拟环境并安装固定版本的依赖。确认依赖安装成功、`iverilog -V` 能输出版本，且最后一行显示 `RTL OK`，然后留在同一个终端继续。若缺少 `RTL OK`，先检查测试所用的 `fpga/lib/eth` 是否为 Linux 工作副本中的目录符号链接。[Ubuntu 环境准备](udp-verification.md#在-ubuntu-运行原始-pytest)
+从主仓库根目录执行环境指南的第一段命令。它会初始化子模块、进入 `ethernet-x10/`、激活 Python 3.10 虚拟环境并安装固定版本的依赖。确认依赖安装成功、`iverilog -V` 能输出版本，且最后一行显示 `RTL OK`，然后留在同一个终端继续。若缺少 `RTL OK`，先检查测试所用的 `fpga/lib/eth` 是否为 Linux 工作副本中的目录符号链接。[Ubuntu 环境准备](udp-verification.md#在-ubuntu-准备仿真环境)
 
 ### 2. 预测四帧，再运行一个用例
 

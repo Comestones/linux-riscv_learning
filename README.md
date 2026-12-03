@@ -16,11 +16,21 @@
 ## 获取工程
 
 ```bash
-git clone --recurse-submodules https://github.com/Comestones/linux-riscv_learning.git
+git clone https://github.com/Comestones/linux-riscv_learning.git
 cd linux-riscv_learning
-git submodule status --recursive
 ```
 
-已有工作副本更新主仓库后，运行 `git submodule sync --recursive` 和 `git submodule update --init --recursive`。三份上游源码各自固定提交，许可证见 [verilog-ethernet](https://github.com/alexforencich/verilog-ethernet/blob/77320a9471d19c7dd383914bc049e02d9f4f1ffb/COPYING)、[xv6](https://github.com/mit-pdos/xv6-riscv/blob/fa2ddcb7ca87a77af579380a6eafd5aff163b44f/LICENSE) 和 [rdma-core](https://github.com/linux-rdma/rdma-core/blob/04da5a0496764ce7f4c11d8f5b28d2d613f8902b/COPYING.md)。
+X10 的完整源码、实验 RTL 和 cocotb 用例都随主仓库检出。直接在 `ethernet-x10/verilog-ethernet/` 编辑并提交，另一台电脑用 `git pull --ff-only` 同步。[X10 源码](ethernet-x10/verilog-ethernet/) · [双包回显自检](ethernet-x10/udp-verification.md#复现-mac-帧计数) · [上游许可证](ethernet-x10/verilog-ethernet/COPYING)
+
+**已有旧版 X10 子模块的电脑只需迁移一次。** 如果 `ethernet-x10/verilog-ethernet/.git` 仍存在，先检查 `git -C ethernet-x10/verilog-ethernet status --short`。工作区干净且需要的本地波形、构建结果已另存时，可在旧版主仓库根目录用以下命令完成首次更新。
+
+```bash
+git submodule deinit -- ethernet-x10/verilog-ethernet
+git pull --ff-only
+```
+
+若旧目录里还有要保留的改动或实验结果，直接在旁边新建一个克隆即可继续使用两份工作区。
+
+学习 xv6 或 RDMA 时，在主仓库根目录运行 `git submodule update --init --recursive`，取得这两个项目的固定版本。[xv6 许可证](https://github.com/mit-pdos/xv6-riscv/blob/fa2ddcb7ca87a77af579380a6eafd5aff163b44f/LICENSE) · [rdma-core 许可证](https://github.com/linux-rdma/rdma-core/blob/04da5a0496764ce7f4c11d8f5b28d2d613f8902b/COPYING.md)
 
 Windows 与 Ubuntu 各用自己的工作副本，通过 Git 同步。同一次实验记录提交、工具版本、运行命令和结果。Vivado 构建目录、报告、波形和 Python 环境在本机生成。学习机已有的工具版本与跨机复现方式见 [Ubuntu 环境记录](riscv-systems/ubuntu-setup.md)。

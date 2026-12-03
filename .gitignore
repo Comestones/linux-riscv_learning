@@ -25,3 +25,5 @@ __pycache__/
 dfx_runtime.txt
 /ethernet-x10/reports/
 /ethernet-x10/sim/
+/ethernet-x10/verilog-ethernet/**/iverilog_dump.v
+/ethernet-x10/verilog-ethernet/**/results.xml
