@@ -17,6 +17,8 @@ make qemu
 
 ## 用 GDB 跟踪一次系统调用
 
+2026-12-07 在单核 QEMU 上跟完了 `echo hello` 的第一次 `write`。五个断点的命令、寄存器读数和排错经过见 [12 月 7 日学习日志](log.md#2026-12-07-用-gdb-跟踪-xv6-的-write)。
+
 1. Ubuntu 终端一在 xv6 目录运行 `make qemu-gdb`。终端二进入同一目录运行 `gdb-multiarch -nx -x .gdbinit`，使用 Makefile 生成的端口和内核符号。
 2. 在 `syscall` 设断点并继续运行。从断下的进程辨认系统调用号、trapframe 中的参数、分发表以及返回值写回的位置。选择一次 `write`，对照用户态的 `ecall`、内核入口、分发和返回用户态的顺序。[内核分发](xv6-riscv/kernel/syscall.c)
 3. 做 MIT 的 `trace` 实验时，按同一学年的说明另取实验仓库和指定分支。保存测试命令、结果和一次断点记录。[MIT 2025 系统调用实验](https://pdos.csail.mit.edu/6.1810/2025/labs/syscall.html) · [实验调试指南](https://pdos.csail.mit.edu/6.1810/2025/labs/guidance.html)

@@ -2,6 +2,28 @@
 
 每次学习在本页按日期追加一节，最近一次放在最上面。[工程框架](README.md#工程框架) · [仿真环境与固定依赖](udp-verification.md#在-ubuntu-准备仿真环境)
 
+## 2026-12-07 · 阶段 5.1，端口 1 的时钟域与综合状态
+
+### 上次回显 FIFO 写了 8 拍，板上用的是哪个时钟？
+
+12 月 3 日发往端口 `1234` 的 64 个 `0xA5` 分 8 拍写入 `udp_payload_fifo`。测试台给业务、RX 和 TX 时钟分别设置了 6.4 ns 周期。沿板级接线往回找，`fpga_core.clk` 接到 `clk_156mhz_int`，它直接取自端口 1 的 `sfp_1_tx_clk_int`。业务复位 `rst_156mhz_int` 同样取自 `sfp_1_tx_rst_int`。[上次的写握手](#udp-目的端口过滤实测) · [测试台时钟](verilog-ethernet/example/ExaNIC_X10/fpga/tb/fpga_core/test_fpga_core.py#L48) · [板级时钟与复位](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga.v#L200)
+
+| FIFO | 写端时钟 / 复位 | 读端时钟 / 复位 | 从 RTL 接线读到的结果 |
+| --- | --- | --- | --- |
+| MAC `rx_fifo` | `rx_clk / rx_rst` | `logic_clk / logic_rst` | 收到的帧在这里从端口 1 RX 域进入业务域。[RX FIFO](verilog-ethernet/rtl/eth_mac_10g_fifo.v#L454) |
+| MAC `tx_fifo` | `logic_clk / logic_rst` | `tx_clk / tx_rst` | 在端口 1 上，两端都由同一个 TX 用户时钟驱动。[MAC 实例](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v#L335) · [TX FIFO](verilog-ethernet/rtl/eth_mac_10g_fifo.v#L402) |
+| 回显 `udp_payload_fifo` | `clk / rst` | `clk / rst` | 读写共用业务时钟，波形里的 8 次写握手都在这一域。[载荷 FIFO](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga_core.v#L584) |
+
+RX FIFO 的读指针沿相反方向传递。业务域读走数据后更新 Gray 码 `rd_ptr_gray_reg`。RX 写端在自己的时钟上用 `rd_ptr_gray_sync1_reg`、`rd_ptr_gray_sync2_reg` 连续采样两级，再用第二级的值判断 FIFO 是否已满。[读指针更新](verilog-ethernet/lib/axis/rtl/axis_async_fifo.v#L667) · [两级同步](verilog-ethernet/lib/axis/rtl/axis_async_fifo.v#L569) · [写端判满](verilog-ethernet/lib/axis/rtl/axis_async_fifo.v#L264)
+
+### 打开 Vivado 工程后看到综合状态，需要点 Stop Synthesis 吗？
+
+今天 14:50 在 Ubuntu 加载 Vivado 2025.1 环境后，运行 `vivado build/exanic_x10/exanic_x10.xpr`。`ethernet-x10/vivado.jou` 依次记录了 `start_gui`、`open_project` 和 `update_compile_order -fileset sources_1`。最后一项更新源文件的编译顺序。
+
+12 月 4 日 15:08，Codex 为准备 5.1 的报告，在批处理里执行 `launch_runs synth_1 -jobs 1` 启动了综合。该任务的 `runme.log` 最后更新于当天 15:17。今天核对主机进程时，`fpga.vds` 记录的综合进程（PID `400207`）已经退出，运行目录里还留着 `__synthesis_is_running__`。当时只有图形界面会话在运行，可以保持工程打开，无需点 **Stop Synthesis**。
+
+**下次从综合报告接着做。** 5.1 的报告验收仍待完成。重新运行 `synth_1`，成功后用 `open_run synth_1` 打开综合网表。用 `clocks.rpt` 给表里的时钟补上实际名称和周期，用 `clock_interaction.rpt` 查 RX 域与业务域的关系，再到 `cdc.rpt` 找出 RX FIFO 读指针到第一级同步寄存器的规则和级别，对照约束脚本解释结果。[5.1 报告命令与验收](vivado.md#51-追三个-fifo-的时钟并查-cdc) · [读指针约束](verilog-ethernet/lib/axis/syn/vivado/axis_async_fifo.tcl#L67)
+
 ## 2026-12-03 · 阶段 4.2，UDP 目的端口过滤
 
 ### 两台电脑如何取得同一份实验源码？
