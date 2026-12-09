@@ -33,6 +33,7 @@ source ./inspect_design.tcl
 | 2026-11-11 · Windows | MCP 驱动 Vivado 2025.1 完成 RTL 展开，退出码 0，约 306 秒。43 个上游 RTL 文件、4 个约束文件、2 个 GT Wizard IP，26 个顶层端口位、28,882 个层次单元、0 个黑盒。 | 工程与源码清单可以展开。当次有 2,894 个 warning、0 个 critical warning、0 个 error，警告仍需按硬件用途审阅。 |
 | 2026-11-19 · Ubuntu | 修复 `en_US.UTF-8` 并重新生成器件清单后确认 162 行，可查询该器件。XSim 2025.1（SW Build 6140274）运行 `xsim smoke_sim -runall`，输出 `XSIM_SMOKE_PASS`，在 1 ns 正常结束。 | Linux 仿真器可运行最小用例。X10 的 UDP 回包由单独的 pytest 验收。[运行步骤](udp-verification.md) |
 | 2026-11-20 · Windows 目录迁移复核 | Vivado 2025.1 只读打开迁移后的 XPR，逐一匹配 Makefile 里的 43 个 RTL 文件和 4 个约束输入，确认 2 个 IP、顶层 `fpga` 和预期器件。 | 新目录中的工程能找到全部设计输入。该检查到工程打开和文件解析为止。 |
+| 2026-12-09 · Ubuntu | 完成 X10 综合与布局布线，WNS +1.762 ns，WHS +0.030 ns。 | 当前约束下建立与保持检查通过。CDC 待复核条目及关键路径已记入[学习日志](log.md#布线后最差的两条路径在哪里)。 |
 
 Linux 学习机可用 `source "$HOME/tools/Xilinx/2025.1/Vivado/settings64.sh"` 加载当时的安装环境。若选做跨平台 MCP 复现，独立配置 Linux 的 Vivado 可执行文件，先保存 `version -short` 和 `expr {6 * 7}` 的实际返回，再按本页在 Linux 重建工程。
 
@@ -44,7 +45,7 @@ Linux 学习机可用 `source "$HOME/tools/Xilinx/2025.1/Vivado/settings64.sh"` 
 
 ## 第五阶段实验计划
 
-下次先完成 5.1。要回答的问题是，上一阶段在 GTKWave 里读 `wr_ptr_reg` 用的 `clk` 来自哪里，一帧从 SFP 1 收进来时在哪个 FIFO 跨过时钟域？随后用 5.2 的布线后报告验收时序。有 X10 板卡时再做 5.3。以下是计划，时序余量和板上结果留到实测时填写。[阶段 4.2 的仿真读数](log.md#udp-目的端口过滤实测)
+5.1 从上一阶段 GTKWave 中的 `wr_ptr_reg` 追回业务时钟，再沿 SFP 1 的收帧路径找出跨域 FIFO。5.2 用布线后报告验收时序。两步的实测结果见上表，5.3 留待有板卡时用同一组 UDP 请求复核。[阶段 4.2 的仿真读数](log.md#udp-目的端口过滤实测)
 
 ### 5.1 追三个 FIFO 的时钟并查 CDC
 

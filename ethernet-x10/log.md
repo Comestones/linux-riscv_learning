@@ -2,6 +2,39 @@
 
 每次学习在本页按日期追加一节，最近一次放在最上面。[工程框架](README.md#工程框架) · [仿真环境与固定依赖](udp-verification.md#在-ubuntu-准备仿真环境)
 
+## 2026-12-09 · 阶段 5.1 与 5.2，时钟域和布线后时序
+
+今天在 Ubuntu 24.04.4 上用 Vivado 2025.1（Build 6140274）完成了 `synth_1` 和 `impl_1` 的布局布线。主仓库提交为 `ad594ef33b`，顶层为 `fpga`，器件为 `xcku035-fbva676-2-e`。
+
+上次中断的综合在 14:17 重新启动。`synth_1/runme.log` 确认综合前的 Tcl 脚本设置了 `general.maxThreads = 1`。这次综合于 14:24 正常结束，汇总为 0 个 error、0 个 critical warning、25 个 warning。随后打开综合网表查看时钟与 CDC，再运行 `impl_1` 到 `route_design`。
+
+### 端口 1 的 RX FIFO 在哪里跨时钟域？
+
+`clocks.rpt` 中，端口 1 接收时钟 `sfp_1_rx_clk_int` 和业务时钟 `clk_156mhz_int` 的周期都是 6.400 ns（156.25 MHz）。业务域取自端口 1 的 TX 用户时钟。MAC 的 `rx_fifo` 在 RX 域写入、在业务域读出。MAC 的 `tx_fifo` 两端都用 TX 用户时钟，回显 `udp_payload_fifo` 的读写也都跟随业务时钟。[板级时钟与复位](verilog-ethernet/example/ExaNIC_X10/fpga/rtl/fpga.v#L200) · [三个 FIFO 的写端和读端](#上次回显-fifo-写了-8-拍板上用的是哪个时钟)
+
+接收数据从 RX 域进入业务域，**读指针沿相反方向返回**，让 RX 写端知道哪些位置已腾空。在 `rx_fifo/fifo_inst` 下，`cdc.rpt` 报告 `rd_ptr_gray_reg_reg[8:0]/C` → `rd_ptr_gray_sync1_reg_reg[8:0]/D` 为 `CDC-6 Warning`，同步深度为 2。对照 RTL 可以看到 RX 时钟连续两拍采样 Gray 码指针。约束脚本给同步级标记 `ASYNC_REG`，限制到第一级的数据路径最大延迟，并约束各位之间的偏斜。[两级同步](verilog-ethernet/lib/axis/rtl/axis_async_fifo.v#L569) · [读指针约束](verilog-ethernet/lib/axis/syn/vivado/axis_async_fifo.tcl#L70)
+
+`clock_interaction.rpt` 中，业务域 → RX 域和反方向各统计了 12 个端点，失败数均为 0。两行的约束都是 `Max Delay Datapath Only`，对应的综合后余量分别为 +6.12 ns 和 +6.11 ns。CDC 报告另有 4 条 `CDC-10 Critical`，来自两个 PHY 的 `serdes_rx_reset_req_reg_reg` 复位请求路径，以及 10 条 `CDC-15 Warning`，涉及 RX FIFO 的 `wr_ptr_sync_commit_reg_reg`。这两组仍待复核。
+
+### 布线后最差的两条路径在哪里？
+
+`route_status.rpt` 中 10,128 条需要布线的网络全部布通，布线错误为 0。`timing.rpt` 的设计状态为 `Routed`。Setup 检查了 12,381 个端点，Hold 检查了 12,334 个端点，失败数均为 0。下表两条路径的发起和捕获时钟都是 `clk_156mhz_int`。
+
+| 检查 | 最差余量 | 起点 | 终点 |
+| --- | --- | --- | --- |
+| Setup（WNS） | +1.762 ns | `sfp_phy_inst/phy1.eth_xcvr_phy_1/tx_reset_sync_inst/sync_reg_reg[3]/C` | `core_inst/no_match_reg_reg/R` |
+| Hold（WHS） | +0.030 ns | `core_inst/udp_complete_inst/udp_64_inst/udp_checksum_gen_64_inst/state_reg_reg[0]/C` | 同一实例下的 `checksum_temp2_reg_reg[9]/D` |
+
+按报告显示精度，端口 2 的 `serdes_tx_data_reg_reg[34]/C` 到收发器 `TXDATA[29]` 的 Hold 余量也是 +0.030 ns。`Check Timing` 中 `no_clock` 和 `unconstrained_internal_endpoints` 均为 0，`Unconstrained Paths` 没有条目。当前约束下，布线后的建立与保持检查均通过。
+
+### 布线后用了多少资源，报告保存在哪里？
+
+`utilization.rpt` 的 `Routed` 结果为 **5,129 个 LUT（2.53%）、5,735 个 FF（1.41%）、8.5 个 Block RAM Tile（1.57%）**。其中 6 个 RAMB36E2 和 5 个 RAMB18E2 折算为 `6 + 5 × 0.5 = 8.5` 个 tile。
+
+三份综合报告和三份布线后报告都已保存到本机 `ethernet-x10/reports/phase5/`。Git 忽略整个报告目录，所以 VS Code 的“源代码管理”会列出学习日志的修改，原始 `.rpt` 留在本机。[Git 忽略规则](../.gitignore#L26) · [报告生成命令](vivado.md#52-用布线后报告验收时序)
+
+**下一步是 5.3 板上验证。** 有 X10 板卡时，用抓包和 ILA 对照发往 `1235` 和 `1234` 的两笔请求，检查板上的 FIFO 写握手能否复现阶段 4.2 仿真中的 0 拍和 8 拍。[5.3 验收步骤](vivado.md#53-有板卡时用抓包和-ila-对同一笔请求)
+
 ## 2026-12-07 · 阶段 5.1，端口 1 的时钟域与综合状态
 
 ### 上次回显 FIFO 写了 8 拍，板上用的是哪个时钟？
