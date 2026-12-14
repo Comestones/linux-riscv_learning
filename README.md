@@ -11,7 +11,9 @@
 | 选修 · RISC-V 系统 | 做内核或 BSP 时跟踪一次系统调用。做处理器验证时对照指令跟踪和定时器访问。 | 从 [RISC-V 项目规划](riscv-systems/README.md)选 [xv6 与 GDB](riscv-systems/xv6.md) 或 [Ibex 裸机与验证](riscv-systems/ibex.md)。 |
 | 选修 · Linux RDMA | 读用户态 verbs 和连接管理代码，再用可用的 RDMA 设备验证一次通信。 | 按 [RDMA 源码、构建与通信实验](linux-rdma/README.md)推进。 |
 
-**当前进度（2026-12-09）。** Windows 已用 Vivado MCP 展开 X10 RTL。Ubuntu 已用 GDB 跟完 xv6 的一次 `write`，在用户态读到返回值 `5`。XSim 最小用例和 X10 原始 UDP 回显用例也已通过。X10 阶段 4.2 已用 MAC 帧计数和 FIFO 写握手验证 UDP 端口过滤，阶段 5.1 已核对端口 1 的时钟域，5.2 布线后时序通过，5.3 待上板。串口终端、独立计数器与 FIFO 实验待做。[RISC-V 学习日志](riscv-systems/log.md#2026-12-07-用-gdb-跟踪-xv6-的-write) · [X10 学习日志](ethernet-x10/log.md#布线后最差的两条路径在哪里) · [第五阶段实验计划](ethernet-x10/vivado.md#第五阶段实验计划)
+**当前进度（2026-12-14）。** Ubuntu 已用 GDB 跟完 xv6 的一次 `write`，在用户态读到返回值 `5`。阶段 3 已从 `echo` 的 Sv39 根页表查到 L1 页表基址，下次继续查 L1 和 L0。[RISC-V 学习日志](riscv-systems/log.md#2026-12-14-从-hello-的虚拟地址查到-l1-页表)
+
+Windows 已用 Vivado MCP 展开 X10 RTL。XSim 最小用例和 X10 原始 UDP 回显用例也已通过。X10 阶段 4.2 已用 MAC 帧计数和 FIFO 写握手验证 UDP 端口过滤，阶段 5.1 已核对端口 1 的时钟域，5.2 布线后时序通过，5.3 待上板。串口终端、独立计数器与 FIFO 实验待做。[X10 学习日志](ethernet-x10/log.md#布线后最差的两条路径在哪里) · [第五阶段实验计划](ethernet-x10/vivado.md#第五阶段实验计划)
 
 ## 获取工程
 
