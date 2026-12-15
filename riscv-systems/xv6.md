@@ -69,10 +69,14 @@ set $root = p->pagetable
 ```gdb
 set $e2 = $root[($va >> 30) & 511]
 p/x $e2
+p/x $e2 & 0xf
 set $l1 = (unsigned long *)(($e2 >> 10) << 12)
 set $e1 = $l1[($va >> 21) & 511]
 p/x $e1
+p/x $e1 & 0xf
 set $l0 = (unsigned long *)(($e1 >> 10) << 12)
+p/x $l0
+p/x &$l0[($va >> 12) & 511]
 set $e0 = $l0[($va >> 12) & 511]
 p/x $e0
 p/x $e0 & 0x1f
@@ -83,11 +87,11 @@ x/5bx $pa
 
 `$e0 & 0x1f` 的低五位从低到高分别是有效、可读、可写、可执行和用户可访问。这里可以用 `x/5bx $pa` 复核数据，因为 xv6 的内核页表把这段物理内存直接映射到了同值的内核虚拟地址。[内核直接映射](xv6-riscv/kernel/vm.c#L41)
 
-最后执行 `tbreak kernel/vm.c:398` 和 `continue`，在 `copyin` 即将复制数据时读 `p/x srcva` 和 `p/x pa0 + (srcva - va0)`。`walkaddr` 给出物理页基址 `pa0`，`copyin` 再加上页内偏移。[walkaddr](xv6-riscv/kernel/vm.c#L122) · [copyin](xv6-riscv/kernel/vm.c#L383)
+最后执行 `tbreak kernel/vm.c:398 if srcva == $va && pagetable == $root`，再执行 `continue`。条件同时匹配用户地址和根页表，避免停在其他进程的复制操作上。在 `copyin` 即将复制数据时读 `p/x srcva` 和 `p/x pa0 + (srcva - va0)`。`walkaddr` 给出物理页基址 `pa0`，`copyin` 再加上页内偏移。[walkaddr](xv6-riscv/kernel/vm.c#L122) · [copyin](xv6-riscv/kernel/vm.c#L383)
 
 **验收**　画出 `$va → L2 → L1 → L0 → 物理页基址 + 偏移`，标出叶子项权限。执行 `p/d $pa == pa0 + (srcva - va0)` 应得到 `1`，两次读取的五个字节应逐字节一致。
 
-**复现参考**　一次单核 QEMU 运行中，`$va = 0x3fe0`，叶子项低五位为 `0x17`（有效、用户可读写、不可执行）。物理页基址 `0x87f1c000` 加上偏移 `0xfe0`，得到 `0x87f1cfe0`，与 `copyin` 的源地址一致。物理页由内核动态分配，每次以当次查询为准。
+**两次运行为什么地址不同？** 两次单核 QEMU 都在虚拟地址 `0x3fe0` 读到 `hello`，叶子项低五位均为 `0x17`。内核动态分配物理页，一次得到 `0x87f1c000 + 0xfe0 = 0x87f1cfe0`，12 月 15 日实测为 `0x87f47000 + 0xfe0 = 0x87f47fe0`。复现时用同一轮的 `copyin` 结果核对手算地址。[实测路径和排错记录](log.md#本次查表路径) · [两道巩固题](log.md#需要巩固的两道题)
 
 ### 阶段 4 观察一次写缺页
 
