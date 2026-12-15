@@ -1,6 +1,8 @@
 # FreeRTOS 学习方案：用 Cardputer-Adv 做 FPGA 串口终端
 
-2026-11-20 制定，2026-12-03 更新。实验均待执行。本轮以 FreeRTOS 为主线，沿用每周合计 5～7 小时的预算。第一周只需 Windows、Cardputer-Adv 和 USB-C 数据线。第二周开始用模拟对端，第六周用相同输入复测，有合适的 FPGA 实板时再换对端。[第一周逐日安排](#第一周逐日安排) · [共用接口规格](README.md#串口和寄存器约定)
+2026-11-20 制定，2026-12-15 更新。**第一周第 1、2 天已完成，下次从第 3 天的周期对照实验继续。** [实验记录与复习](#第一周实验记录与复习) · [第一周逐日安排](#第一周逐日安排) · [共用接口规格](README.md#串口和寄存器约定)
+
+本轮以 FreeRTOS 为主线，沿用每周合计 5～7 小时的预算。第一周只需 Windows、Cardputer-Adv 和 USB-C 数据线。第二周开始用模拟对端，第六周用相同输入复测，有合适的 FPGA 实板时再换对端。
 
 **结项目标**是在 ADV 持续收日志时仍能按键查询。要能说清两个应用任务各自在等什么、谁唤醒它们，并用同一批 6000 行输入说明一次改动对漏行和按键延迟的影响。出现积压时，用接收序号、队列投递失败数和画面提交时间定位原因。
 
@@ -28,6 +30,75 @@
 | 4 · 优先级、队列容量与过载 | 固定发送速率，逐步增大绘屏耗时，找到能复现积压的负载。固定该负载，只改结果队列深度或 UART 任务优先级中的一项 | 保存稳定、过载和调参复测三组数据。记录驱动事件、队列投递失败数和任务最小剩余栈空间，指出最先积压的位置及改动的实际效果 |
 | 5 · 查询超时与恢复 | 补齐模拟器的 `stat`、`cnt` 回复。一次只发一条查询，从发出时开始计 500 ms。UART 任务分次有限等待，收到 `SEQ` 仍沿用该查询的截止时间 | 分段回复只显示一次，未知命令显示 `ERR cmd`。对端静默或只发日志时，查询均能超时显示“未更新”，期间键盘仍可编辑。恢复对端后手动重查成功 |
 | 6 · 结课复测与联调 | 重新上电，用模拟对端依次复测稳定负载、过载和超时恢复。用日志跟踪一次按键的入队、串口收发和画面提交。有电平匹配的 FPGA 实板时，用相同的 `id`、`stat`、`cnt` 查询真实外设 | 留下单、双任务对照结果，说明任务何时阻塞、队列为何积压，以及哪项改动影响了按键延迟。有实板时另存真实 build ID、溢出状态和累计接收数 |
+
+### 第一周实验记录与复习
+
+#### 第 1 天 · 2026-12-10 · 已完成首次上板
+
+在 Windows 的 **ESP-IDF 5.4 CMD** 中确认版本为 v5.4.2，编译 `hello_world`，通过 USB-C 烧录到 Cardputer-Adv（ESP32-S3）。当时端口为 `COM5`，控制台使用 USB Serial/JTAG。普通 PowerShell 曾提示找不到 `idf.py`，从开始菜单打开上述终端即可加载工具链。重新插板后先核对 COM 号。
+
+启动日志节选：
+
+```text
+I (90) main_task: Started on CPU0
+I (100) main_task: Calling app_main()
+Hello world!
+This is esp32s3 chip with 2 CPU core(s), WiFi/BLE, silicon revision v0.2, 2MB external flash
+```
+
+倒计时结束后出现 `Restarting now.` 和 `RTC_SW_CPU_RST`，对应示例主动调用 `esp_restart()`。启动时还检测到 8 MB Flash，镜像头配置为 2 MB，因此示例按 2 MB 报告容量。复查时可对照 [sdkconfig](hello_world/sdkconfig) 中的 `CONFIG_ESPTOOLPY_FLASHSIZE`。
+
+#### 第 2 天 · 2026-12-15 · 已完成独立心跳任务
+
+在 `app_main()` 中用 `xTaskCreate()` 创建 `heartbeat_task`，栈大小 4096 字节，优先级 5。每轮先读 `esp_timer_get_time() / 1000`，打印序号与毫秒时间戳，再调用 `vTaskDelay(pdMS_TO_TICKS(1000))` 进入阻塞。构建时在 `main/CMakeLists.txt` 中声明 `PRIV_REQUIRES esp_timer`。
+
+串口记录中，第一条心跳早于创建成功提示。主任务返回后，心跳序号仍然递增。
+
+```text
+I (101) main_task: Calling app_main()
+Heartbeat 0, time = 13 ms
+Heartbeat task created
+I (101) main_task: Returned from app_main()
+Heartbeat 1, time = 1008 ms
+Heartbeat 2, time = 2008 ms
+Heartbeat 3, time = 3008 ms
+Heartbeat 4, time = 4008 ms
+Heartbeat 5, time = 5008 ms
+Heartbeat 6, time = 6008 ms
+Heartbeat 7, time = 7008 ms
+Heartbeat 8, time = 8008 ms
+Heartbeat 9, time = 9008 ms
+Heartbeat 10, time = 10008 ms
+Heartbeat 11, time = 11008 ms
+Heartbeat 12, time = 12008 ms
+```
+
+| 心跳数 | 相邻间隔数 | 最短 | 最长 | 平均 | 累计偏差 |
+| --- | --- | --- | --- | --- | --- |
+| 13 | 12 | 995 ms | 1000 ms | 999.58 ms | −5 ms |
+
+首个间隔为 `1008 − 13 = 995 ms`，其余 11 个均为 1000 ms。累计偏差为 `(12008 − 13) − 12 × 1000 = −5 ms`。工程的 `CONFIG_FREERTOS_HZ=100`，每个 Tick 为 10 ms。延时从调用时所在的 Tick 计数，首个间隔会受调用时刻、打印耗时和调度影响。这 13 条记录用于验证任务连续运行，第 6 天仍需分别采集两组 60 次心跳。
+
+#### 容易混淆的地方
+
+| 当时的理解或疑问 | 复习时怎样判断 |
+| --- | --- |
+| 以为主任务结束后心跳能继续，完全是因为 `while (1)`。 | 循环决定函数里的代码重复执行。`xTaskCreate()` 让心跳拥有独立的任务控制块和栈。ESP-IDF 在 `app_main()` 返回后用 `vTaskDelete(NULL)` 删除调用它的主任务，调度器仍能选中心跳任务。若直接调用 `heartbeat_task(NULL)`，主任务会一直停在循环里。 |
+| 以为删掉 `vTaskDelay()`，心跳只执行一次。 | `while (1)` 仍会继续循环。删掉延时会取消每轮的定时阻塞，输出速度还受 `printf()` 影响。若要执行一次后结束，任务可清理资源后调用 `vTaskDelete(NULL)`。 |
+| 为什么先出现 `Heartbeat 0`，再出现 `Heartbeat task created`？ | 创建成功后，新任务就有机会执行。创建者要等 `xTaskCreate()` 返回后才打印成功提示。日志能确认打印顺序，判断心跳跑在哪个核心还需记录核号。 |
+| 延时到期能否保证立即打印？ | 到期只让任务从阻塞态转为就绪态。调度器选中它后才进入运行态，执行到取时语句时才得到日志里的时间戳。 |
+
+**已答对的调度题。** 在同一核心上，若高优先级任务持续计算、始终就绪，低优先级任务可能饥饿。两个同优先级任务都持续就绪且启用时间片轮转时，100 Hz 下通常约每 10 ms 轮换一次。这里的同核条件很重要，ADV 的 ESP32-S3 有两个核心。
+
+**已讨论，待上板验证。** 若要从其他任务控制心跳，用 `xTaskCreate()` 的第六个参数接收任务句柄。`vTaskSuspend(handle)` 挂起后可用 `vTaskResume(handle)` 恢复，观察序号是否延续。删除后句柄失效。涉及锁或外设时，先通知任务清理资源并自行退出。电脑上按 `Ctrl + ]` 只会退出串口监视器。
+
+**源码复习顺序。** 在本机 ESP-IDF v5.4.2 的 `components/freertos/` 下，先看 `app_startup.c` 第 83、100、208～210 行，追踪主任务创建、启动调度器和主任务退出。再看 `FreeRTOS-Kernel/tasks.c` 第 1575、3295 行，跟踪任务加入延时列表和回到就绪列表的过程。
+
+#### 第 3 天从这里继续
+
+1. **先恢复第 2 天的基线。** 12 月 15 日复盘时，本地 `hello_world/main/hello_world_main.c` 已注释掉延时调用。复现上面的日志时，在 `count++` 后启用 `vTaskDelay(pdMS_TO_TICKS(1000))`，确认序号约每秒递增一次，保存这一版。
+2. **先预测，再测量。** 两版都在取时间戳之后、周期等待之前加入相同的 100 ms 模拟处理。先写下两种写法下相邻两次取时的预计间隔，说明这 100 ms 在每一版里如何计入周期。
+3. **只换等待方式。** A 版保留相对延时。B 版在循环外用 `xTaskGetTickCount()` 初始化 `last_wake`，循环内调用 `xTaskDelayUntil(&last_wake, pdMS_TO_TICKS(1000))`。保存两版日志，用相邻时间戳之差核对预测。
 
 ### 第一周逐日安排
 
